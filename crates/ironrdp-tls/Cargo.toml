@@ -22,6 +22,11 @@ path = "tests/native_tls.rs"
 required-features = ["native-tls"]
 
 [[test]]
+name = "rustls"
+path = "tests/rustls.rs"
+required-features = ["rustls"]
+
+[[test]]
 name = "rustls_provider"
 path = "tests/rustls_provider.rs"
 # The test body needs `rustls-aws-lc-rs` or `rustls-ring`, which both enable this feature.
@@ -48,6 +53,7 @@ rustls-no-provider = [
 rustls-verifier = [
     "dep:rustls-native-certs",
     "dep:tokio-rustls",
+    "dep:x509-cert",
     "tokio-rustls/logging",
     "tokio-rustls/tls12",
 ]
