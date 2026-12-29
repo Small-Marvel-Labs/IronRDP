@@ -110,6 +110,12 @@ impl<'a> SrlDecoder<'a> {
         let mut zero_count = 0u16;
 
         while zero_count + 1 < maximum {
+            // Only zeros follow the end of the stream, so the rest of the scan is skipped.
+            if self.reader.byte_idx == self.reader.data.len() {
+                zero_count = maximum - 1;
+                break;
+            }
+
             if self.reader.read_bit()? {
                 break;
             }
