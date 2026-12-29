@@ -436,6 +436,17 @@ pub trait GraphicsPipelineHandler: Send {
         ]
     }
 
+    /// Whether the handler decodes H.264, RemoteFX and RFX Progressive itself
+    ///
+    /// When `true`, `WireToSurface1` commands of the AVC420, AVC444, AVC444v2, RemoteFX and Alpha codecs go undecoded
+    /// to [`Self::on_unhandled_pdu`] and `WireToSurface2` commands only to [`Self::on_wire_to_surface2`].
+    /// The client's own surfaces and [`GraphicsPipelineClient::drain_output`] are incomplete then: they lack these
+    /// pixels, solid fills and copies.
+    /// No H.264 decoder is needed then to advertise the capability sets that imply AVC.
+    fn decodes_video(&self) -> bool {
+        false
+    }
+
     /// Called when the server confirms negotiated capabilities
     fn on_capabilities_confirmed(&mut self, _caps: &CapabilitySet) {}
 
@@ -1350,8 +1361,10 @@ impl GraphicsPipelineClient {
             // Surface operations
             GfxPdu::SolidFill(pdu) => {
                 trace!(surface_id = pdu.surface_id, "SolidFill");
-                self.compositor
-                    .solid_fill(pdu.surface_id, &pdu.fill_pixel, &pdu.rectangles);
+                if !self.handler.decodes_video() {
+                    self.compositor
+                        .solid_fill(pdu.surface_id, &pdu.fill_pixel, &pdu.rectangles);
+                }
                 self.handler.on_solid_fill(&pdu);
                 Ok(vec![])
             }
@@ -1361,12 +1374,14 @@ impl GraphicsPipelineClient {
                     dst = pdu.destination_surface_id,
                     "SurfaceToSurface"
                 );
-                self.compositor.surface_to_surface(
-                    pdu.source_surface_id,
-                    pdu.destination_surface_id,
-                    &pdu.source_rectangle,
-                    &pdu.destination_points,
-                );
+                if !self.handler.decodes_video() {
+                    self.compositor.surface_to_surface(
+                        pdu.source_surface_id,
+                        pdu.destination_surface_id,
+                        &pdu.source_rectangle,
+                        &pdu.destination_points,
+                    );
+                }
                 self.handler.on_surface_to_surface(&pdu);
                 Ok(vec![])
             }
@@ -1389,8 +1404,10 @@ impl GraphicsPipelineClient {
                     surface_id = pdu.surface_id,
                     "CacheToSurface"
                 );
-                self.compositor
-                    .cache_to_surface(pdu.cache_slot, pdu.surface_id, &pdu.destination_points);
+                if !self.handler.decodes_video() {
+                    self.compositor
+                        .cache_to_surface(pdu.cache_slot, pdu.surface_id, &pdu.destination_points);
+                }
                 self.handler.on_cache_to_surface(&pdu);
                 Ok(vec![])
             }
@@ -1828,6 +1845,21 @@ impl GraphicsPipelineClient {
             );
         }
 
+        if self.handler.decodes_video()
+            && matches!(
+                pdu.codec_id,
+                Codec1Type::Avc420
+                    | Codec1Type::Avc444
+                    | Codec1Type::Avc444v2
+                    | Codec1Type::RemoteFx
+                    | Codec1Type::Alpha
+            )
+        {
+            self.command_unhandled = true;
+            self.handler.on_unhandled_pdu(&GfxPdu::WireToSurface1(pdu));
+            return Ok(());
+        }
+
         let result = match pdu.codec_id {
             Codec1Type::Avc420 => self.decode_avc420(pdu.surface_id, &pdu.destination_rectangle, &pdu.bitmap_data),
             Codec1Type::ClearCodec => {
@@ -1876,6 +1908,10 @@ impl GraphicsPipelineClient {
             .get(&pdu.surface_id)
             .ok_or_else(|| pdu_other_err!("unknown surface in WireToSurface2"))?;
         let (surface_width, surface_height) = (surface.width, surface.height);
+        if self.handler.decodes_video() {
+            self.command_unhandled = true;
+            return Ok(());
+        }
         // A surface the compositor refused paints nothing, so it keeps no Progressive tile state either.
         if !self.compositor.has_surface(pdu.surface_id) {
             trace!(
@@ -2988,8 +3024,9 @@ impl DvcProcessor for GraphicsPipelineClient {
 
         // Keep only the sets this client can honor: AVC420 needs a decoder, and AVC444
         // needs one returning the YUV planes the two views are combined from.
-        let avc420 = self.h264_decoder.is_some();
-        let avc444 = self.decodes_avc444();
+        let decodes_video = self.handler.decodes_video();
+        let avc420 = decodes_video || self.h264_decoder.is_some();
+        let avc444 = decodes_video || self.decodes_avc444();
         let honored = |cap: &CapabilitySet| {
             let codecs = CodecCapabilities::from_capability_set(cap);
             (avc420 || !codecs.avc420) && (avc444 || !codecs.avc444)
