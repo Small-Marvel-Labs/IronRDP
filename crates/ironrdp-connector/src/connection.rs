@@ -17,7 +17,7 @@ use tracing::{debug, error, info, warn};
 
 use crate::channel_connection::{ChannelConnectionSequence, ChannelConnectionState};
 use crate::connection_activation::{
-    ConnectionActivationFactory, ConnectionActivationSequence, ConnectionActivationState,
+    ConnectionActivationFactory, ConnectionActivationSequence, ConnectionActivationState, server_redirection,
 };
 use crate::license_exchange::{DefaultLicenseRng, LicenseExchangeSequence, LicenseRng, NoopLicenseCache};
 use crate::{
@@ -1845,6 +1845,18 @@ impl Sequence for ClientConnector {
             && let Some(ctx) = self.message_channel_pdu(input)
         {
             return self.step_message_channel_pdu(ctx, received_at, user_channel_id, output);
+        }
+
+        // A server can send a redirection in place of a licensing PDU ([MS-RDPBCGR] 1.3.1.5).
+        if license_channel_id.is_some()
+            && let Some(redirection) = server_redirection(input)?
+        {
+            if redirection.is_informational() {
+                debug!(?redirection, "Ignoring informational Server Redirection PDU");
+            } else {
+                self.state = ClientConnectorState::Redirected { redirection };
+            }
+            return Ok(Written::Nothing);
         }
 
         let (written, next_state) = match mem::take(&mut self.state) {

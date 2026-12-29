@@ -625,7 +625,7 @@ const DEFAULT_POINTER_CACHE_SIZE: u16 = 32;
 /// Decodes `input` as a Server Redirection PDU received on the I/O channel, if it is one.
 ///
 /// Anything that is not an MCS Send Data Indication is left for the regular decoding path to report.
-fn server_redirection(input: &[u8]) -> ConnectorResult<Option<Box<ServerRedirectionPdu>>> {
+pub(crate) fn server_redirection(input: &[u8]) -> ConnectorResult<Option<Box<ServerRedirectionPdu>>> {
     let Ok(ctx) = ironrdp_pdu::mcs::decode_send_data_indication(input) else {
         return Ok(None);
     };

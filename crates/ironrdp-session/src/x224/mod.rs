@@ -414,6 +414,10 @@ impl Processor {
                 user_data: &data[offset..offset + total_length],
             };
             outputs.extend(self.process_io_channel(part_ctx, bulk_decompressor)?);
+            // The connection ends here, and Windows can leave a pad byte after this PDU that is no further one.
+            if matches!(outputs.last(), Some(ProcessorOutput::ServerRedirection(_))) {
+                break;
+            }
             offset += total_length;
         }
 
