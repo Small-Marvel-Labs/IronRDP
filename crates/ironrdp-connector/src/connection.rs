@@ -1929,7 +1929,8 @@ fn create_gcc_blocks<'a>(
                     if max_color_depth == 32 {
                         early_capability_flags |= ClientEarlyCapabilityFlags::WANT_32_BPP_SESSION;
                     }
-                    if extended_client_data_supported {
+                    // Windows can send this PDU with its TLS records out of order, so it is only requested with a monitor layout.
+                    if extended_client_data_supported && config.monitor_layout.is_some() {
                         early_capability_flags |= ClientEarlyCapabilityFlags::SUPPORT_MONITOR_LAYOUT_PDU;
                     }
 
@@ -2309,7 +2310,7 @@ mod tests {
 
         assert!(blocks.monitor.is_none());
         assert!(
-            blocks
+            !blocks
                 .core
                 .optional_data
                 .early_capability_flags
